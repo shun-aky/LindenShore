@@ -6,6 +6,7 @@
 #include <string>
 #include <unordered_map>
 #include <memory>
+#include <iomanip>
 
 using namespace std;
 
@@ -24,8 +25,52 @@ class Orders {
   Orders() {};
   Orders(string sym, bool fifoMode) : symbol(sym), fifo(fifoMode) {}
 
+  double makeTransaction(int quantity, double price, bool isSelling) {
+    double profit = 0;
+
+    while (quantity > 0) {
+        pair<int, double>* p;
+
+        if (fifo && isSelling) {
+            p = &buyQueue.front();
+        } else if (!fifo && isSelling) {
+            p = &buyStack.top();
+        } else if (fifo && !isSelling) {
+            p = &sellQueue.front();
+        } else {
+            p = &sellStack.top();
+        }
+
+        if (quantity >= p->first) {
+            // sell all the shares at the price of p.second
+            profit += p->first * (p->second - price);
+            quantity -= p->first;
+
+            if (fifo && isSelling) {
+                buyQueue.pop();
+            } else if (!fifo && isSelling) {
+                buyStack.pop();
+            } else if (fifo && !isSelling) {
+                sellQueue.pop();
+            } else {
+                sellStack.pop();
+            }
+
+        } else {
+            profit += quantity * (p->second - price);
+            p->first -= quantity;
+            quantity = 0;
+        }
+    }
+
+    if (isSelling) {
+        return -1 * profit;
+    } else {
+        return profit;
+    }
+  }
+
   bool isBuyAvailable() {
-    return false;
     if (fifo) {
       return !buyQueue.empty();
     } else {
@@ -34,7 +79,6 @@ class Orders {
   }
 
   bool isSellAvailable() {
-    return false;
     if (fifo) {
       return !sellQueue.empty();
     } else {
@@ -106,9 +150,6 @@ int main(int argc, char *argv[]) {
   string scheme = argv[2];
   bool isFifo = scheme == "fifo";
 
-  cout << "Reading CSV file: " << filePath << endl;
-  cout << "Scheme: " << scheme << endl << endl;
-
   ifstream file(filePath);
 
   // Check if the file opened successfully
@@ -116,6 +157,8 @@ int main(int argc, char *argv[]) {
     cerr << "Error: Could not open file " << filePath << endl;
     return 1;
   }
+
+  cout << "TIMESTAMP,SYMBOL,PNL" << endl;
 
   // unordered_map
   // symbol -> queue/stack of buy/sell <price, quantity>
@@ -137,34 +180,40 @@ int main(int argc, char *argv[]) {
 
     double price = stod(priceStr);
     int quantity = stoi(qtyStr);
-    bool isBuy = buyOrSell == "B";
+    bool isInputBuy = buyOrSell == "B";
 
     if (ordersMap.find(symbol) == ordersMap.end()) {
         ordersMap[symbol] = make_unique<Orders>(symbol, isFifo);
     }
     Orders& order = *ordersMap[symbol];
 
-    if (isBuy) {
-      // when the input is buy
-      if (order.isBuyAvailable()) {
-        // sell
+    double profit = 0;
+    if (isInputBuy) {
+      // trying to buy it
+      if (order.isSellAvailable()) {
+        // if there is any share that's sold ahead of time, make a transaction for that
+        profit = order.makeTransaction(quantity, price, false);
       } else {
         order.addBuy(quantity, price);
       }
     } else {
       // when the input is sell
-      if (order.isSellAvailable()) {
-        // buy
+      if (order.isBuyAvailable()) {
+        profit = order.makeTransaction(quantity, price, true);
       } else {
         order.addSell(quantity, price);
       }
     }
+
+    if (profit != 0) {
+        cout << timestamp << "," << symbol << "," << fixed << setprecision(2) << profit << endl;
+    } 
   }
 
   file.close();
 
-  for (auto &entry : ordersMap) {
-    entry.second->print();
-  }
+//   for (auto &entry : ordersMap) {
+//     entry.second->print();
+//   }
   return 0;
 }
