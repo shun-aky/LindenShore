@@ -32,12 +32,29 @@ class Orders {
         pair<int, double>* p;
 
         if (fifo && isSelling) {
+            if (buyQueue.empty()) {
+                // if no more available shares, put it into the 
+                sellQueue.push({quantity, price});
+                break;
+            }
             p = &buyQueue.front();
         } else if (!fifo && isSelling) {
+            if (buyStack.empty()) {
+                sellStack.push({quantity, price});
+                break;
+            }
             p = &buyStack.top();
         } else if (fifo && !isSelling) {
+            if (sellQueue.empty()) {
+                buyQueue.push({quantity, price});
+                break;
+            }
             p = &sellQueue.front();
         } else {
+            if (sellStack.empty()) {
+                buyStack.push({quantity, price});
+                break;
+            }
             p = &sellStack.top();
         }
 
@@ -64,13 +81,15 @@ class Orders {
     }
 
     if (isSelling) {
+        // we need to multiply -1 since  when isSelling is true,
+        // we calculate the buy price - the sell price at the line 62
         return -1 * profit;
     } else {
         return profit;
     }
   }
 
-  bool isBuyAvailable() {
+  bool isSharesBought() {
     if (fifo) {
       return !buyQueue.empty();
     } else {
@@ -78,7 +97,7 @@ class Orders {
     }
   }
 
-  bool isSellAvailable() {
+  bool isSharesSold() {
     if (fifo) {
       return !sellQueue.empty();
     } else {
@@ -96,12 +115,13 @@ class Orders {
 
   void addBuy(int quantity, double price) {
     if (fifo) {
-      buyQueue.push(make_pair(quantity, price));
+      buyQueue.push({quantity, price});
     } else {
       buyStack.push({quantity, price});
     }
   }
 
+  // helper function to print out the content of the object
   void print() {
     cout << "symbol: " << symbol << ", fifo: " << fifo << endl;
 
@@ -142,7 +162,7 @@ class Orders {
 int main(int argc, char *argv[]) {
   // Check for required arguments
   if (argc != 3) {
-    cerr << "Usage: " << argv[0] << " <csv_file_path> <scheme>" << endl;
+    cerr << "Usage: " << argv[0] << " <csv_file_path> <scheme(fifo/lifo)>" << endl;
     return 1;
   }
 
@@ -161,7 +181,7 @@ int main(int argc, char *argv[]) {
   cout << "TIMESTAMP,SYMBOL,PNL" << endl;
 
   // unordered_map
-  // symbol -> queue/stack of buy/sell <price, quantity>
+  // symbol -> Orders class
   unordered_map<string, unique_ptr<Orders>> ordersMap;
 
   string line;
@@ -180,7 +200,7 @@ int main(int argc, char *argv[]) {
 
     double price = stod(priceStr);
     int quantity = stoi(qtyStr);
-    bool isInputBuy = buyOrSell == "B";
+    bool isInputSell = buyOrSell == "B";
 
     if (ordersMap.find(symbol) == ordersMap.end()) {
         ordersMap[symbol] = make_unique<Orders>(symbol, isFifo);
@@ -188,32 +208,30 @@ int main(int argc, char *argv[]) {
     Orders& order = *ordersMap[symbol];
 
     double profit = 0;
-    if (isInputBuy) {
-      // trying to buy it
-      if (order.isSellAvailable()) {
-        // if there is any share that's sold ahead of time, make a transaction for that
-        profit = order.makeTransaction(quantity, price, false);
-      } else {
-        order.addBuy(quantity, price);
-      }
+    if (isInputSell) {
+        // trying to buy it
+        if (order.isSharesSold()) {
+            // if there is any share that's sold ahead of time, make a transaction for that
+            profit = order.makeTransaction(quantity, price, isInputSell);
+        } else {
+            order.addSell(quantity, price);
+        }
     } else {
-      // when the input is sell
-      if (order.isBuyAvailable()) {
-        profit = order.makeTransaction(quantity, price, true);
-      } else {
-        order.addSell(quantity, price);
-      }
+        // if there is any share that's bought ahead of time, make a transaction for that
+        if (order.isSharesBought()) {
+            profit = order.makeTransaction(quantity, price, isInputSell);
+        } else {
+            order.addBuy(quantity, price);
+        }
     }
 
     if (profit != 0) {
+        // if we make a profit (or loss), print out
         cout << timestamp << "," << symbol << "," << fixed << setprecision(2) << profit << endl;
     } 
   }
 
   file.close();
 
-//   for (auto &entry : ordersMap) {
-//     entry.second->print();
-//   }
   return 0;
 }
